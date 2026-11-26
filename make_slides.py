@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """
 ANDROID KINGS — 5-slide 4:5 carousel (1080x1350)
-Galaxy S26 Ultra vs Pixel 11 Pro XL. Code-rendered with Pillow from official
-product images. No AI image generation.
+Style-sampled from the reference: dark textured canvas, small blue kicker pill,
+Inter headline, compact white product cards, dark spec cards, wide blue footer.
+Galaxy S26 Ultra vs Pixel 11 Pro XL. Official imagery only; no AI generation.
 """
 import argparse
 import os
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.join(HERE, "assets")
@@ -16,19 +17,19 @@ OUT = os.path.join(HERE, "out")
 FONT_PATH = os.path.join(ASSETS, "Inter.ttf")
 
 W, H = 1080, 1350
+X, RX = 64, 1016
 
-BG = (5, 5, 6)
-INK = (243, 245, 248)
-MUT = (139, 145, 155)
-DIM = (93, 99, 109)
-BLUE = (90, 169, 248)     # Samsung
-CORAL = (255, 138, 112)   # Pixel
-PANEL = (12, 14, 18)
-LINE = (30, 35, 43)
-CARD_TOP = (248, 249, 251)
-CARD_BOTTOM = (235, 238, 243)
+WHITE = (243, 246, 250)
+GREY = (142, 152, 166)
+DIM = (103, 112, 128)
+BLUE = (58, 155, 255)
+CARD = (17, 21, 28)
+BORDER = (35, 43, 55)
+PANEL = (245, 246, 248)
+NAVY = (19, 38, 62)
+PILL = (24, 52, 88)
 
-WEIGHTS = {"Regular": 400, "Medium": 500, "SemiBold": 600, "Bold": 700}
+WEIGHTS = {"Light": 300, "Regular": 400, "Medium": 500, "SemiBold": 600, "Bold": 700}
 _font_cache = {}
 
 
@@ -76,141 +77,158 @@ def draw_text(img, text, x, y, font, fill, tracking=0.0, anchor="lt"):
     return tw
 
 
-def blend(c1, c2, a):
-    return tuple(int(round(c1[i] * (1 - a) + c2[i] * a)) for i in range(3))
-
-
-def vgrad(w, h, top, bottom):
-    col = Image.new("RGB", (1, h))
-    for yy in range(h):
-        t = yy / max(1, h - 1)
-        col.putpixel((0, yy), tuple(int(round(top[i] + (bottom[i] - top[i]) * t)) for i in range(3)))
-    return col.resize((w, h), Image.Resampling.BILINEAR)
-
-
-def hgrad(w, h, left, right):
-    row = Image.new("RGB", (w, 1))
-    for xx in range(w):
-        t = xx / max(1, w - 1)
-        row.putpixel((xx, 0), tuple(int(round(left[i] + (right[i] - left[i]) * t)) for i in range(3)))
-    return row.resize((w, h), Image.Resampling.BILINEAR)
-
-
 def round_mask(w, h, r):
     m = Image.new("L", (w, h), 0)
     ImageDraw.Draw(m).rounded_rectangle([0, 0, w - 1, h - 1], radius=r, fill=255)
     return m
 
 
-def rounded_fill(w, h, r, fill):
-    layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    ImageDraw.Draw(layer).rounded_rectangle([0, 0, w - 1, h - 1], radius=r, fill=fill + (255,))
-    return layer
+def make_bg():
+    fw, fh = 270, 480
+    yy = np.linspace(0, 1, fh)[:, None, None]
+    arr = np.array((11, 12, 16), np.float32)[None, None, :] * (1 - yy) + \
+        np.array((6, 7, 10), np.float32)[None, None, :] * yy
+    arr = np.repeat(arr, fw, axis=1)
+    img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).resize(
+        (W, H), Image.Resampling.BILINEAR)
+
+    rng = np.random.default_rng(20261126)
+    a = rng.integers(0, 12, (fw, fh), dtype=np.uint8)
+    a = Image.fromarray(a, "L").resize((W, H), Image.Resampling.BILINEAR)
+    aa = np.asarray(a, np.uint8)
+    grain = Image.fromarray(np.dstack([
+        np.full_like(aa, 220), np.full_like(aa, 230),
+        np.full_like(aa, 240), aa]), "RGBA")
+    return Image.alpha_composite(img.convert("RGBA"), grain).convert("RGBA")
 
 
-def make_bg(accent=BLUE, intensity=0.10):
-    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
-    d = np.sqrt(((xx - W * 0.50) / (W * 0.62)) ** 2 + ((yy - H * 0.14) / (H * 0.46)) ** 2)
-    g = np.clip(1 - d, 0, 1) ** 2
-    arr = np.zeros((H, W, 3), np.float32) + np.array(BG, np.float32)
-    arr += np.array(accent, np.float32)[None, None, :] * g[:, :, None] * intensity
-    dv = np.sqrt(((xx - W * 0.5) / (W * 0.62)) ** 2 + ((yy - H * 0.5) / (H * 0.62)) ** 2)
-    v = np.clip((dv - 0.55) / 0.65, 0, 1) ** 2 * 0.42
-    arr *= (1 - v[:, :, None])
-    return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).convert("RGBA")
+def pill(canvas, text, y=72):
+    f = F(24, "Medium")
+    tw = text_width(text, f, 1.0)
+    w = int(tw + 36)
+    layer = Image.new("RGBA", (w, 48), (0, 0, 0, 0))
+    ImageDraw.Draw(layer).rounded_rectangle([0, 0, w - 1, 47], radius=24, fill=PILL + (255,))
+    canvas.alpha_composite(layer, (X, y))
+    draw_text(canvas, text, X + 18, y + 12, f, WHITE, tracking=1.0)
 
 
-def fit(im, max_w, max_h):
-    r = min(max_w / im.width, max_h / im.height)
-    return im.resize((max(1, round(im.width * r)), max(1, round(im.height * r))), Image.Resampling.LANCZOS)
+def counter(canvas, idx, y=72):
+    draw_text(canvas, f"{idx:02d} / 05", RX, y, F(26, "Regular"), GREY, tracking=0.5, anchor="rt")
 
 
-def product_card(w, h, radius, img, max_w, max_h, bottom_pad=26):
+def headline(canvas, line1, line2):
+    draw_text(canvas, line1, X, 150, F(80, "Regular"), WHITE, tracking=-1.0)
+    draw_text(canvas, line2, X, 245, F(80, "Light"), BLUE, tracking=-1.0)
+
+
+def kicker(canvas, text):
+    draw_text(canvas, text, X, 350, F(27, "Regular"), GREY, tracking=0.3)
+
+
+def white_card(canvas, name, x, y=455, w=466, h=300):
     card = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    card.paste(vgrad(w, h, CARD_TOP, CARD_BOTTOM), (0, 0), round_mask(w, h, radius))
-    d = ImageDraw.Draw(card)
-    d.rounded_rectangle([0, 0, w - 1, h - 1], radius=radius, outline=(255, 255, 255, 42), width=1)
+    ImageDraw.Draw(card).rounded_rectangle([0, 0, w - 1, h - 1], radius=34, fill=PANEL + (255,))
+    im = Image.open(os.path.join(ASSETS, name)).convert("RGBA")
+    max_h = h - 28
+    r = min((w - 26) / im.width, max_h / im.height)
+    im = im.resize((max(1, round(im.width * r)), max(1, round(im.height * r))), Image.Resampling.LANCZOS)
+    card.alpha_composite(im, ((w - im.width) // 2, (h - im.height) // 2))
+    canvas.alpha_composite(card, (x, y))
 
-    im = fit(img, max_w, max_h)
-    px = (w - im.width) // 2
-    py = h - bottom_pad - im.height
 
-    sh = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+def white_card_pair(canvas, n1, n2, x, y=455, w=466, h=300):
+    card = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    ImageDraw.Draw(card).rounded_rectangle([0, 0, w - 1, h - 1], radius=34, fill=PANEL + (255,))
+    target_h = h - 28
+    ims = []
+    for n in (n1, n2):
+        im = load(n)
+        r = target_h / im.height
+        ims.append(im.resize((max(1, round(im.width * r)), target_h), Image.Resampling.LANCZOS))
+    total = sum(i.width for i in ims) + 18
+    if total > w - 30:
+        k = (w - 30) / total
+        ims = [i.resize((max(1, round(i.width * k)), max(1, round(i.height * k))), Image.Resampling.LANCZOS) for i in ims]
+        total = sum(i.width for i in ims) + 18
+    px = (w - total) // 2
+    for im in ims:
+        card.alpha_composite(im, (px, (h - im.height) // 2))
+        px += im.width + 18
+    canvas.alpha_composite(card, (x, y))
+
+
+def names(canvas, left, right, left_sub, right_sub):
+    draw_text(canvas, left, X, 780, F(29, "Medium"), WHITE)
+    draw_text(canvas, right, 550, 780, F(29, "Medium"), WHITE)
+    draw_text(canvas, left_sub, X, 820, F(24, "Regular"), GREY)
+    draw_text(canvas, right_sub, 550, 820, F(24, "Regular"), GREY)
+
+
+def banner(canvas, name, y=430, h=150):
+    im = Image.open(os.path.join(ASSETS, name)).convert("RGB")
+    r = max(W / im.width, h / im.height)
+    im = im.resize((max(1, round(im.width * r)), max(1, round(im.height * r))), Image.Resampling.LANCZOS)
+    im = im.crop(((im.width - W) // 2, (im.height - h) // 2,
+                  (im.width - W) // 2 + W, (im.height - h) // 2 + h))
+    im = im.convert("RGBA")
+    mask = round_mask(W, h, 28)
+    # dark bottom shade, same grammar as the reference
+    sh = Image.new("RGBA", (W, h), (0, 0, 0, 0))
     sd = ImageDraw.Draw(sh)
-    cx = w // 2
-    sd.ellipse([cx - 150, py + im.height - 18, cx + 150, py + im.height + 22], fill=(10, 12, 16, 70))
-    sh = sh.filter(ImageFilter.GaussianBlur(18))
-    card = Image.alpha_composite(card, sh)
-    card.alpha_composite(im, (px, py))
-    return card
+    for i in range(48):
+        sd.line([(0, h - 48 + i), (W, h - 48 + i)], fill=(4, 6, 10, int(140 * i / 48)))
+    sh.putalpha(Image.composite(sh.getchannel("A"), Image.new("L", (W, h), 0), mask))
+    im = Image.alpha_composite(im, sh)
+    layer = Image.new("RGBA", (W, h), (0, 0, 0, 0))
+    layer.paste(im, (0, 0), mask)
+    canvas.alpha_composite(layer, (X, y))
 
 
-def top_bar(canvas, idx):
-    d = ImageDraw.Draw(canvas)
-    d.rectangle([64, 55, 71, 62], fill=BLUE)
-    brand_w = draw_text(canvas, "ANDROID KINGS", 82, 47, F(19, "Medium"), (168, 173, 181), tracking=2.1)
-    draw_text(canvas, "· EP 02", 82 + brand_w + 12, 47, F(19, "Medium"), (93, 99, 109), tracking=2.1)
-    draw_text(canvas, f"{idx:02d} / 05", 1016, 47, F(19, "Medium"), (110, 116, 125), tracking=1.2, anchor="rt")
+def spec_card(canvas, x, brand, big, s1, s2, y=600, w=466, h=210):
+    card = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(card)
+    d.rounded_rectangle([0, 0, w - 1, h - 1], radius=30, fill=CARD + (255,),
+                        outline=BORDER + (255,), width=2)
+    canvas.alpha_composite(card, (x, y))
+    draw_text(canvas, brand, x + 28, y + 26, F(27, "Regular"), GREY)
+    size = 78
+    while size > 44 and text_width(big, F(size, "Regular")) > w - 60:
+        size -= 2
+    draw_text(canvas, big, x + 28, y + 74, F(size, "Regular"), WHITE)
+    draw_text(canvas, s1, x + 28, y + 142, F(27, "Medium"), BLUE)
+    draw_text(canvas, s2, x + 28, y + 178, F(24, "Regular"), GREY)
 
 
-def headline(canvas, line1, line2, y=118, size=100, accent=BLUE):
-    f = F(size, "Medium", 32)
-    draw_text(canvas, line1, 64, y, f, INK, tracking=-2.6)
-    draw_text(canvas, line2, 64, y + 108, f, accent, tracking=-2.6)
+def section(canvas, title, bullets):
+    draw_text(canvas, title, X, 830, F(36, "Regular"), WHITE)
+    for i, (head, line) in enumerate(bullets):
+        yy = 900 + i * 55
+        hf = F(26, "Medium")
+        hw = text_width(head, hf)
+        draw_text(canvas, head, X, yy, hf, WHITE)
+        draw_text(canvas, line, X + hw + 22, yy, F(26, "Regular"), GREY)
 
 
-def subtitle(canvas, text, y=350, color=MUT, size=22):
+def center_line(canvas, text, y=1040):
+    draw_text(canvas, text, 540, y, F(28, "Regular"), GREY, tracking=0.8, anchor="ct")
+
+
+def footer(canvas, text):
+    x, y, w, h = 40, 1188, 1000, 90
+    layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    ImageDraw.Draw(layer).rounded_rectangle([0, 0, w - 1, h - 1], radius=32, fill=NAVY + (255,))
+    canvas.alpha_composite(layer, (x, y))
+    size = 32
     f = F(size, "Medium")
-    tw = text_width(text, f, 2.2)
-    if tw > 952:
-        size = max(14, int(size * 952 / tw))
+    tw = text_width(text, f, 1.0)
+    if tw > w - 60:
+        size = max(20, int(size * (w - 60) / tw))
         f = F(size, "Medium")
-    draw_text(canvas, text, 64, y, f, color, tracking=2.2)
+    draw_text(canvas, text, 540, y + h // 2, f, WHITE, tracking=1.0, anchor="cm")
 
 
-def bottom_bar(canvas, text, y=1240, h=78):
-    w = 952
-    bar = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    bar.paste(hgrad(w, h, (10, 23, 38), (60, 40, 34)), (0, 0), round_mask(w, h, h // 2))
-    d = ImageDraw.Draw(bar)
-    d.rounded_rectangle([0, 0, w - 1, h - 1], radius=h // 2, outline=(255, 255, 255, 20), width=1)
-    sheen = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    ImageDraw.Draw(sheen).rounded_rectangle([1, 1, w - 2, h // 2], radius=h // 2, fill=(255, 255, 255, 10))
-    bar = Image.alpha_composite(bar, sheen)
-    canvas.alpha_composite(bar, (64, y))
-    draw_text(canvas, text, 540, y + h // 2 - 1, F(20, "Medium"), (241, 246, 252),
-              tracking=2.0, anchor="cm")
-
-
-def labels(canvas, y, left_name, left_sub, right_name, right_sub, name_size=27, sub_size=18):
-    draw_text(canvas, left_name, 64, y, F(name_size, "SemiBold"), INK, tracking=0.4)
-    draw_text(canvas, right_name, 560, y, F(name_size, "SemiBold"), INK, tracking=0.4)
-    draw_text(canvas, left_sub, 64, y + name_size + 10, F(sub_size, "Regular"), MUT, tracking=1.0)
-    draw_text(canvas, right_sub, 560, y + name_size + 10, F(sub_size, "Regular"), MUT, tracking=1.0)
-
-
-def source(canvas, text, y=1218):
-    draw_text(canvas, text, 540, y, F(12, "Medium"), (96, 102, 112), tracking=1.1, anchor="ct")
-
-
-def rule(canvas, y, x1=64, x2=1016, color=LINE):
-    ImageDraw.Draw(canvas).line([(x1, y), (x2, y)], fill=color, width=1)
-
-
-def data_two_col(canvas, left_big, right_big, left_sub, right_sub,
-                 third_left=None, third_right=None, big_size=48, y=1052):
-    rule(canvas, y)
-    ImageDraw.Draw(canvas).line([(540, y + 12), (540, y + 142)], fill=LINE, width=1)
-    draw_text(canvas, "SAMSUNG", 64, y + 14, F(16, "SemiBold"), BLUE, tracking=2.2)
-    draw_text(canvas, "PIXEL", 560, y + 14, F(16, "SemiBold"), CORAL, tracking=2.2)
-    draw_text(canvas, left_big, 64, y + 38, F(big_size, "SemiBold", 32), INK, tracking=-0.6)
-    draw_text(canvas, right_big, 560, y + 38, F(big_size, "SemiBold", 32), INK, tracking=-0.6)
-    draw_text(canvas, left_sub, 64, y + 38 + big_size + 10, F(17, "Regular"), MUT, tracking=0.8)
-    draw_text(canvas, right_sub, 560, y + 38 + big_size + 10, F(17, "Regular"), MUT, tracking=0.8)
-    if third_left:
-        draw_text(canvas, third_left, 64, y + 128, F(16, "Medium"), DIM, tracking=0.5)
-    if third_right:
-        draw_text(canvas, third_right, 560, y + 128, F(16, "Medium"), DIM, tracking=0.5)
+def source(canvas, text):
+    draw_text(canvas, text, 540, 1302, F(21, "Regular"), DIM, tracking=0.5, anchor="ct")
 
 
 def load(name):
@@ -219,146 +237,90 @@ def load(name):
 
 # ---------------------------------------------------------------- slides
 def slide_1():
-    canvas = make_bg(BLUE, 0.10)
-    top_bar(canvas, 1)
-    headline(canvas, "TWO KINGS.", "ONE THRONE.")
-    subtitle(canvas, "THE ULTIMATE ANDROID SHOWDOWN")
-
-    card_w, card_h, cy = 456, 640, 420
-    canvas.alpha_composite(product_card(card_w, card_h, 34, load("s26_trio.png"), 412, 566), (64, cy))
-    canvas.alpha_composite(product_card(card_w, card_h, 34, load("pixel_pair.png"), 412, 566), (560, cy))
-
-    labels(canvas, 1088,
-           "GALAXY S26 ULTRA", "SNAPDRAGON 8 ELITE GEN 5  ·  214G",
-           "PIXEL 11 PRO XL", "TENSOR G6  ·  ANDROID 17  ·  226G",
-           name_size=28, sub_size=19)
-    draw_text(canvas, "INDIA · NOV 2026", 540, 1174, F(15, "Medium"), (78, 84, 94),
-              tracking=3.0, anchor="ct")
-    bottom_bar(canvas, "SWIPE TO SEE THE FIGHT  →")
-    return canvas
+    c = make_bg()
+    pill(c, "THE ULTIMATE ANDROID SHOWDOWN")
+    counter(c, 1)
+    headline(c, "TWO KINGS.", "ONE THRONE.")
+    kicker(c, "ONE THRONE. TWO CONTENDERS.")
+    white_card(c, "s26_trio.png", X)
+    white_card(c, "pixel_pair.png", 550)
+    names(c, "GALAXY S26", "PIXEL 11 PRO", "ULTRA", "XL")
+    center_line(c, "ONE TITLE. TWO CONTENDERS.")
+    footer(c, "TWO WORLDS. ONE DECISION.")
+    source(c, "OFFICIAL PRODUCT IMAGERY · SAMSUNG / GOOGLE")
+    return c
 
 
 def slide_2():
-    canvas = make_bg(BLUE, 0.09)
-    top_bar(canvas, 2)
-    headline(canvas, "ZOOM.", "OR NOTHING.")
-    subtitle(canvas, "ROUND 01 · 200MP vs 50MP")
-
-    card_w, card_h, cy = 456, 540, 420
-    canvas.alpha_composite(product_card(card_w, card_h, 32, load("s26_camera.png"), 400, 444), (64, cy))
-    canvas.alpha_composite(product_card(card_w, card_h, 32, load("pixel_camera.png"), 400, 444), (560, cy))
-
-    labels(canvas, 976,
-           "GALAXY S26 ULTRA", "200MP WIDE  ·  5x + 3x TELE",
-           "PIXEL 11 PRO XL", "50MP WIDE  ·  48MP TELE",
-           name_size=27, sub_size=18)
-    data_two_col(canvas, "200MP", "50MP",
-                 "4 REAR LENSES  ·  F/1.4 WIDE", "3 REAR LENSES  ·  1/1.3″ WIDE",
-                 "5x + 3x optical  ·  100x digital", "5x tele  ·  120x Pro Zoom",
-                 big_size=48, y=1052)
-    source(canvas, "SAMSUNG INDIA · GOOGLE STORE INDIA · 26.11.26")
-    bottom_bar(canvas, "CAMERA: SAMSUNG — MORE LENSES  →")
-    return canvas
+    c = make_bg()
+    pill(c, "01 — CAMERA")
+    counter(c, 2)
+    headline(c, "MEGAPIXELS?", "OR MAGIC?")
+    kicker(c, "200MP vs 50MP. BOTH 5x OPTICAL. THEN WHAT CHANGES?")
+    banner(c, "banner_camera.jpg")
+    spec_card(c, X, "SAMSUNG", "200MP", "Galaxy Wide Camera", "5x + 3x optical")
+    spec_card(c, 550, "GOOGLE", "50MP", "Pixel Wide Camera", "5x tele · 120x Pro Zoom")
+    section(c, "THE REAL CAMERA TEST", [
+        ("LOW LIGHT", "kaun si photo zyada natural?"),
+        ("ZOOM TEST", "door ki cheez kaun behtar dikhaaye?"),
+    ])
+    center_line(c, "REAL PHOTOS, NOT JUST SPECS.")
+    footer(c, "MEGAPIXELS ≠ REAL-WORLD CAMERA WINNER")
+    source(c, "CAMERA SPECS · OFFICIAL SOURCES · NO SAMPLE CLAIMS")
+    return c
 
 
 def slide_3():
-    canvas = make_bg(BLUE, 0.09)
-    top_bar(canvas, 3)
-    headline(canvas, "BIG. BRIGHT.", "BORDERLESS.")
-    subtitle(canvas, "ROUND 02 · 6.9″ vs 6.8″")
-
-    card_w, card_h, cy = 456, 540, 420
-    canvas.alpha_composite(product_card(card_w, card_h, 32, load("s26_front.png"), 350, 470), (64, cy))
-    canvas.alpha_composite(product_card(card_w, card_h, 32, load("pixel_front.png"), 350, 470), (560, cy))
-
-    labels(canvas, 976,
-           "GALAXY S26 ULTRA", "QHD+  ·  120Hz  ·  PRIVACY DISPLAY",
-           "PIXEL 11 PRO XL", "SUPER ACTUA  ·  120Hz  ·  HILIGHT",
-           name_size=27, sub_size=18)
-    data_two_col(canvas, "6.9″", "6.8″",
-                 "QHD+ AMOLED  ·  2,600 NITS", "SUPER ACTUA  ·  3,600 NITS",
-                 "Dynamic AMOLED 2X  ·  S Pen", "Gorilla Glass Victus 2",
-                 big_size=52, y=1052)
-    source(canvas, "SAMSUNG INDIA · GOOGLE STORE INDIA · 26.11.26")
-    bottom_bar(canvas, "DISPLAY: PIXEL — 3,600 NITS  →")
-    return canvas
+    c = make_bg()
+    pill(c, "02 — PERFORMANCE")
+    counter(c, 3)
+    headline(c, "BUILT TO", "DOMINATE.")
+    kicker(c, "BOTH FLAGSHIPS. DIFFERENT PHILOSOPHIES.")
+    banner(c, "banner_chip.jpg")
+    spec_card(c, X, "SAMSUNG", "8 Elite", "Snapdragon", "NPU · CPU · GPU")
+    spec_card(c, 550, "GOOGLE", "G6", "Google Tensor", "AI-first · vapor chamber")
+    section(c, "NOT JUST BENCHMARKS.", [
+        ("GAMING FPS", "kaun lambe samay tak tez?"),
+        ("AI PROCESSING", "kaun rozmarra mein smart?"),
+    ])
+    center_line(c, "SUSTAINED > PEAK.")
+    footer(c, "REAL-WORLD TEST")
+    source(c, "NO INDEPENDENT HEAD-TO-HEAD BENCHMARK")
+    return c
 
 
 def slide_4():
-    canvas = make_bg(BLUE, 0.09)
-    top_bar(canvas, 4)
-    headline(canvas, "ALL DAY.", "ALL NIGHT.")
-    subtitle(canvas, "ROUND 03 · 5,000 vs 5,115 mAh")
-
-    card_w, card_h, cy = 456, 540, 420
-    canvas.alpha_composite(product_card(card_w, card_h, 32, load("s26_silver.png"), 370, 470), (64, cy))
-    canvas.alpha_composite(product_card(card_w, card_h, 32, load("pixel_pair_white.png"), 400, 470), (560, cy))
-
-    labels(canvas, 976,
-           "GALAXY S26 ULTRA", "5,000 mAh  ·  60W WIRED",
-           "PIXEL 11 PRO XL", "5,115 mAh  ·  45W WIRED",
-           name_size=27, sub_size=18)
-    data_two_col(canvas, "5,000", "5,115",
-                 "mAh  ·  60W  ·  75% IN ~30 MIN", "mAh  ·  45W  ·  75% IN ~30 MIN",
-                 "31h video playback (Samsung)", "30+ hours battery life (Google)",
-                 big_size=50, y=1052)
-    source(canvas, "SAMSUNG INDIA · GOOGLE STORE INDIA · CLAIMED FIGURES")
-    bottom_bar(canvas, "BATTERY: SAMSUNG — 60W vs 45W  →")
-    return canvas
+    c = make_bg()
+    pill(c, "03 — BATTERY & EXTRAS")
+    counter(c, 4)
+    headline(c, "POWER.", "WITHOUT LIMITS.")
+    kicker(c, "BIG CELL. FAST CHARGE. DIFFERENT CLAIMS.")
+    banner(c, "banner_battery.jpg")
+    spec_card(c, X, "SAMSUNG", "5,000", "mAh battery", "60W · 75% in ~30 min")
+    spec_card(c, 550, "GOOGLE", "5,115", "mAh typical", "45W · 75% in ~30 min")
+    section(c, "THE EXTRAS", [
+        ("S PEN", "Samsung: built in - shoot aur edit"),
+        ("7 YEARS", "Pixel: OS + security updates"),
+    ])
+    center_line(c, "RATED CLAIMS · REAL-WORLD USAGE VARIES.")
+    footer(c, "*MANUFACTURER RATED · CONDITIONS VARY")
+    source(c, "BATTERY CLAIMS · MANUFACTURER DATA")
+    return c
 
 
 def slide_5():
-    canvas = make_bg(BLUE, 0.10)
-    top_bar(canvas, 5)
-    headline(canvas, "ONE THRONE.", "YOUR CALL.")
-    subtitle(canvas, "THE VERDICT · SIX ROUNDS")
-
-    px, py, pw, ph, pr = 64, 448, 952, 562, 30
-    panel = rounded_fill(pw, ph, pr, PANEL)
-    ImageDraw.Draw(panel).rounded_rectangle([0, 0, pw - 1, ph - 1], radius=pr,
-                                            outline=(38, 44, 54, 255), width=1)
-    canvas.alpha_composite(panel, (px, py))
-
-    draw_text(canvas, "THE SCORECARD", px + 32, py + 28, F(17, "SemiBold"), MUT, tracking=2.2)
-    draw_text(canvas, "6 ROUNDS", px + pw - 32, py + 28, F(17, "Medium"), DIM, tracking=2.0, anchor="rt")
-
-    rows = [
-        ("CAMERA", "SAMSUNG", BLUE),
-        ("DISPLAY", "PIXEL", CORAL),
-        ("PERFORMANCE", "SAMSUNG", BLUE),
-        ("BATTERY", "SAMSUNG", BLUE),
-        ("SOFTWARE", "PIXEL", CORAL),
-        ("DESIGN", "SAMSUNG", BLUE),
-    ]
-    row_h = 78
-    start = py + 74
-    for i, (cat, win, col) in enumerate(rows):
-        ry = start + i * row_h
-        draw_text(canvas, cat, px + 32, ry + row_h // 2, F(26, "Medium"), INK, tracking=0.8, anchor="lm")
-        pill_w, pill_h = 170, 42
-        pill_x = px + pw - 32 - pill_w
-        pill_y = ry + (row_h - pill_h) // 2
-        fill = blend(PANEL, col, 0.13)
-        border = blend(PANEL, col, 0.52)
-        p = Image.new("RGBA", (pill_w, pill_h), (0, 0, 0, 0))
-        pd = ImageDraw.Draw(p)
-        pd.rounded_rectangle([0, 0, pill_w - 1, pill_h - 1], radius=pill_h // 2,
-                             fill=fill + (255,), outline=border + (255,), width=1)
-        canvas.alpha_composite(p, (pill_x, pill_y))
-        draw_text(canvas, win, pill_x + pill_w // 2, pill_y + pill_h // 2, F(17, "SemiBold"), col,
-                  tracking=1.4, anchor="cm")
-        if i < len(rows) - 1:
-            ImageDraw.Draw(canvas).line([(px + 32, ry + row_h - 1), (px + pw - 32, ry + row_h - 1)],
-                                        fill=(27, 32, 40), width=1)
-
-    draw_text(canvas, "*ON PAPER — NO INDEPENDENT HEAD-TO-HEAD BENCHMARK FOR THESE TWO.",
-              540, py + ph + 24, F(13, "Medium"), (82, 88, 98), tracking=1.0, anchor="ct")
-    draw_text(canvas, "CROWN: SAMSUNG GALAXY S26 ULTRA", 540, 1098,
-              F(31, "SemiBold"), BLUE, tracking=-0.3, anchor="ct")
-    draw_text(canvas, "PIXEL TAKES DISPLAY + SOFTWARE  ·  COMMENT YOUR PICK",
-              540, 1152, F(16, "Medium"), MUT, tracking=2.0, anchor="ct")
-    bottom_bar(canvas, "SAVE THIS CAROUSEL  →")
-    return canvas
+    c = make_bg()
+    pill(c, "04 — THE CHOICE")
+    counter(c, 5)
+    headline(c, "TWO PHILOSOPHIES.", "ONE CHOICE.")
+    kicker(c, "SIX ROUNDS. ONE CROWN.")
+    white_card_pair(c, "s26_front.png", "s26_silver.png", X)
+    white_card_pair(c, "pixel_front.png", "pixel_back.png", 550)
+    names(c, "GALAXY S26 ULTRA", "PIXEL 11 PRO XL", "VIDEO · S PEN · SPEED", "DISPLAY · AI · 7 YEARS")
+    center_line(c, "YOUR WINNER?")
+    footer(c, "COMMENT YOUR PICK  →")
+    source(c, "FLAGSHIP SHOWDOWN · EP 02")
+    return c
 
 
 SLIDES = [slide_1, slide_2, slide_3, slide_4, slide_5]
@@ -366,7 +328,7 @@ SLIDES = [slide_1, slide_2, slide_3, slide_4, slide_5]
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--only", type=int, default=0, help="render one slide number (1-5)")
+    ap.add_argument("--only", type=int, default=0)
     args = ap.parse_args()
     os.makedirs(OUT, exist_ok=True)
     picks = [args.only] if args.only else range(1, 6)

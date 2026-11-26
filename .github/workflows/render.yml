@@ -48,7 +48,9 @@ jobs:
               "out/contact-sheet.png", "out/android-kings-carousel.pdf",
               "assets/Inter.ttf", "assets/samsung_buy.jpg",
               "assets/pixel_pair_green.jpg", "assets/pixel_pair_white.jpg",
-              "assets/pixel_fronts.jpg", "assets/pixel_coral.jpg"]
+              "assets/pixel_fronts.jpg", "assets/pixel_coral.jpg",
+              "assets/banner_camera.jpg", "assets/banner_chip.jpg",
+              "assets/banner_battery.jpg"]
           with zipfile.ZipFile("out/android-kings-carousel.zip", "w",
                                zipfile.ZIP_DEFLATED) as z:
               for f in bundle:
